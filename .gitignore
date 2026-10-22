@@ -1,0 +1,16 @@
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Maven
+target/
+.m2/
+
+# IDE
+.idea/
+.vscode/
+
+# Logs
+*.log
