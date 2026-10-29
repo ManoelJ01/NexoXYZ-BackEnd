@@ -67,7 +67,7 @@ public class StateController {
         return repository.save(update.revision(), effective);
     }
 
-    private static boolean viewAllowed(String role, String module, JsonNode data) {
+    static boolean viewAllowed(String role, String module, JsonNode data) {
         if ("Administrador".equals(role)) return true;
         JsonNode configured = data.path("settings").path("permissions").path(role);
         if (!configured.isMissingNode() && !configured.isEmpty()) return configured.path(module).path("view").asBoolean(false);
@@ -75,6 +75,18 @@ public class StateController {
             case "Operação" -> Set.of("vehicles", "drivers", "trips", "alerts").contains(module);
             case "Manutenção" -> Set.of("vehicles", "maintenance", "alerts").contains(module);
             case "Financeiro" -> Set.of("vehicles", "trips", "finance", "maintenance", "alerts").contains(module);
+            default -> false;
+        };
+    }
+
+    static boolean writeAllowed(String role, String module, JsonNode data) {
+        if ("Administrador".equals(role)) return true;
+        JsonNode configured = data.path("settings").path("permissions").path(role);
+        if (!configured.isMissingNode() && !configured.isEmpty()) return configured.path(module).path("write").asBoolean(false);
+        return switch (role) {
+            case "Operação" -> Set.of("vehicles", "drivers", "trips", "alerts").contains(module);
+            case "Manutenção" -> Set.of("vehicles", "maintenance", "alerts").contains(module);
+            case "Financeiro" -> Set.of("finance", "alerts").contains(module);
             default -> false;
         };
     }
@@ -88,10 +100,12 @@ public class StateController {
         Set<String> plates = new HashSet<>();
         for (JsonNode v : d.path("vehicles")) {
             String plate = v.path("plate").asText("").replace("-", "").toUpperCase();
+            JsonNode axles = v.path("axleCount");
             if (!plate.matches("[A-Z]{3}[0-9][A-Z0-9][0-9]{2}") || !plates.add(plate) ||
                 !validNumber(v,"km",0,false) || !validNumber(v,"interval",0,true) ||
                 !validNumber(v,"reference",0,true) || !validNumber(v,"lastServiceKm",0,false) ||
                 v.path("lastServiceKm").asDouble() > v.path("km").asDouble() ||
+                (!axles.isMissingNode() && !axles.isNull() && (!axles.isIntegralNumber() || axles.asInt() < 2 || axles.asInt() > 10)) ||
                 !Set.of("Disponível","Em viagem","Parado","Em manutenção","Inativo").contains(v.path("status").asText())) bad("Veículo inválido.");
         }
         Set<String> documents = new HashSet<>();

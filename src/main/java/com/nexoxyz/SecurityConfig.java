@@ -49,6 +49,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                // A browser cannot add Authorization to the WebSocket upgrade request;
+                // the STOMP CONNECT frame is authenticated before any subscription or message is accepted.
+                .requestMatchers("/ws").permitAll()
                 .requestMatchers("/api/users/**").hasAuthority("SCOPE_Administrador")
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))

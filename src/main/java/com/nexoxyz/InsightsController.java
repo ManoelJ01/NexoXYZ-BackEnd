@@ -45,12 +45,12 @@ public class InsightsController {
             if (matches(f,vehicleId) && inPeriod(f.path("date").asText(),start,end)) fuelCost += num(f,"cost");
         for (JsonNode m : data.path("maintenances"))
             if (matches(m,vehicleId) && m.path("status").asText().equals("Concluída") && inPeriod(m.path("date").asText(),start,end)) maintenanceCost += num(m,"cost");
-        double cost = fuelCost + maintenanceCost + tolls;
+        double cost = fuelCost + maintenanceCost;
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("trips", trips); result.put("completed", completed); result.put("late", late);
         result.put("km", km); result.put("consumedLiters", consumed);
         result.put("fuelCost", fuelCost); result.put("maintenanceCost", maintenanceCost);
-        result.put("tolls", tolls); result.put("cost", cost);
+        result.put("estimatedTolls", tolls); result.put("tolls", tolls); result.put("cost", cost);
         result.put("costKm", km > 0 ? cost / km : 0);
         result.put("costTrip", completed > 0 ? cost / completed : 0);
         result.put("consumption", consumed > 0 ? km / consumed : 0);

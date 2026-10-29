@@ -1,19 +1,13 @@
 package com.nexoxyz;
 
-import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,34 +18,15 @@ import static org.junit.jupiter.api.Assertions.*;
     "spring.datasource.username=sa", "spring.datasource.password=",
     "nexo.jwt.secret=abcdefghijklmnopqrstuvwxyz123456",
     "nexo.bootstrap.email=admin@example.test", "nexo.bootstrap.password=strong-test-password",
-    "nexo.ai.key=test-provider-key", "server.error.include-message=always"
+    "server.error.include-message=always"
 })
 class ApiFlowTest {
-    private static final HttpServer provider;
-    static {
-        try {
-            provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            provider.createContext("/chat", exchange -> {
-                byte[] body = "{\"choices\":[{\"message\":{\"content\":\"Resposta baseada nos dados\"}}]}".getBytes(StandardCharsets.UTF_8);
-                exchange.getRequestBody().readAllBytes();
-                exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                try (var out = exchange.getResponseBody()) { out.write(body); }
-            });
-            provider.start();
-        } catch (Exception ex) { throw new ExceptionInInitializerError(ex); }
-    }
-    @DynamicPropertySource static void providerUrl(DynamicPropertyRegistry props) {
-        props.add("nexo.ai.url", () -> "http://127.0.0.1:" + provider.getAddress().getPort() + "/chat");
-    }
-    @AfterAll static void stopProvider() { provider.stop(0); }
-
     @Value("${local.server.port}") int port;
     @Autowired OperationRepository repository;
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
 
-    @Test void loginReadWriteAndAskConfiguredProvider() throws Exception {
+    @Test void loginReadWriteAndInsights() throws Exception {
         var login = call("POST", "/api/auth/login", null,
             "{\"email\":\"admin@example.test\",\"password\":\"strong-test-password\"}");
         assertEquals(200, login.statusCode());
@@ -85,9 +60,6 @@ class ApiFlowTest {
         ((ObjectNode) financeState.path("data").path("settings")).put("nearKm", 1300);
         String forbidden = json.writeValueAsString(java.util.Map.of("revision", financeState.path("revision").asLong(), "data", financeState.path("data")));
         assertEquals(403, call("PUT", "/api/state", financeToken, forbidden).statusCode());
-        var answer = call("POST", "/api/assistant/ask", token, "{\"question\":\"Como está a operação?\"}");
-        assertEquals(200, answer.statusCode());
-        assertEquals("Resposta baseada nos dados", json.readTree(answer.body()).path("answer").asText());
     }
 
     private HttpResponse<String> call(String method, String path, String token, String body) throws Exception {

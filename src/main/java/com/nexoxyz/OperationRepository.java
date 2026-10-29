@@ -2,6 +2,7 @@ package com.nexoxyz;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +57,7 @@ public class OperationRepository {
         if (revision == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Estado não inicializado.");
         ObjectNode state = json.createObjectNode();
         state.put("version", 1);
-        state.set("vehicles", rows("SELECT id,plate,model,model_year AS `year`,km,fuel,reference_kml AS `reference`,status,last_service_km AS `lastServiceKm`,interval_km AS `interval`,city,lat,lng FROM vehicle ORDER BY position_index"));
+        state.set("vehicles", rows("SELECT id,plate,model,model_year AS `year`,km,fuel,reference_kml AS `reference`,status,last_service_km AS `lastServiceKm`,interval_km AS `interval`,city,lat,lng,axle_count AS axleCount FROM vehicle ORDER BY position_index"));
         state.set("drivers", rows("SELECT id,name,document,contact,active,COALESCE(vehicle_id,'') AS `vehicleId` FROM driver ORDER BY position_index"));
         ArrayNode trips = rows("SELECT id,origin,destination,vehicle_id AS `vehicleId`,driver_id AS `driverId`,departure,expected,arrival,start_km AS `startKm`,end_km AS `endKm`,status,stopped_at AS `stoppedAt`,consumed_liters AS `consumedLiters`,tolls FROM trip ORDER BY position_index");
         for (JsonNode trip : trips) {
@@ -107,6 +108,7 @@ public class OperationRepository {
     private static String canonical(String name) {
         return switch (name.toLowerCase(java.util.Locale.ROOT)) {
             case "vehicleid" -> "vehicleId";
+            case "axlecount" -> "axleCount";
             case "driverid" -> "driverId";
             case "startkm" -> "startKm";
             case "endkm" -> "endKm";
@@ -133,12 +135,13 @@ public class OperationRepository {
     }
 
     private void replace(JsonNode d) {
+        invalidateChangedTripRoutes(d);
         for (String table : List.of("alert_history", "trip_stop", "fuel_record", "maintenance_order", "trip", "driver", "vehicle", "operation_settings"))
             db.update("DELETE FROM " + table);
         int i = 0;
         for (JsonNode v : d.path("vehicles"))
-            db.update("INSERT INTO vehicle(id,position_index,plate,model,model_year,km,fuel,reference_kml,status,last_service_km,interval_km,city,lat,lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                s(v,"id"), i++, s(v,"plate"), s(v,"model"), n(v,"year"), n(v,"km"), s(v,"fuel"), n(v,"reference"), s(v,"status"), n(v,"lastServiceKm"), n(v,"interval"), s(v,"city"), n(v,"lat"), n(v,"lng"));
+            db.update("INSERT INTO vehicle(id,position_index,plate,model,model_year,km,fuel,reference_kml,status,last_service_km,interval_km,city,lat,lng,axle_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                s(v,"id"), i++, s(v,"plate"), s(v,"model"), n(v,"year"), n(v,"km"), s(v,"fuel"), n(v,"reference"), s(v,"status"), n(v,"lastServiceKm"), n(v,"interval"), s(v,"city"), nullableDecimal(v,"lat"), nullableDecimal(v,"lng"), nullableInt(v,"axleCount"));
         i = 0;
         for (JsonNode driver : d.path("drivers"))
             db.update("INSERT INTO driver(id,position_index,name,document,contact,active,vehicle_id) VALUES(?,?,?,?,?,?,?)",
@@ -146,7 +149,7 @@ public class OperationRepository {
         i = 0;
         for (JsonNode trip : d.path("trips")) {
             db.update("INSERT INTO trip(id,position_index,origin,destination,vehicle_id,driver_id,departure,expected,arrival,start_km,end_km,status,stopped_at,consumed_liters,tolls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                s(trip,"id"), i++, s(trip,"origin"), s(trip,"destination"), s(trip,"vehicleId"), s(trip,"driverId"), s(trip,"departure"), s(trip,"expected"), s(trip,"arrival"), n(trip,"startKm"), n(trip,"endKm"), s(trip,"status"), s(trip,"stoppedAt"), n(trip,"consumedLiters"), n(trip,"tolls"));
+                s(trip,"id"), i++, s(trip,"origin"), s(trip,"destination"), s(trip,"vehicleId"), s(trip,"driverId"), s(trip,"departure"), s(trip,"expected"), s(trip,"arrival"), n(trip,"startKm"), n(trip,"endKm"), s(trip,"status"), s(trip,"stoppedAt"), n(trip,"consumedLiters"), persistedTripTolls(s(trip,"id"), n(trip,"tolls")));
             int j = 0;
             for (JsonNode stop : trip.path("stops"))
                 db.update("INSERT INTO trip_stop(trip_id,position_index,started_at,ended_at,reason) VALUES(?,?,?,?,?)",
@@ -164,6 +167,7 @@ public class OperationRepository {
         for (JsonNode a : d.path("history"))
             db.update("INSERT INTO alert_history(id,position_index,vehicle_id,trip_id,kind,severity,problem,impact,owner_name,recommended_action,resolved_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 s(a,"id"), i++, s(a,"vehicleId"), nullable(a,"tripId"), s(a,"kind"), s(a,"severity"), s(a,"problem"), s(a,"impact"), s(a,"owner"), s(a,"action"), s(a,"resolvedAt"));
+        db.update("DELETE FROM route_plan WHERE linked_trip_id IS NOT NULL AND linked_trip_id NOT IN (SELECT id FROM trip)");
         JsonNode s = d.path("settings");
         db.update("INSERT INTO operation_settings(id,stop_hours,consumption_tolerance,near_km) VALUES(1,?,?,?)",
             n(s,"stopHours"), n(s,"consumptionTolerance"), n(s,"nearKm"));
@@ -172,6 +176,28 @@ public class OperationRepository {
     }
     private static String s(JsonNode v, String field) { return v.path(field).asText(""); }
     private static String nullable(JsonNode v, String field) { String x = s(v,field); return x.isBlank() ? null : x; }
+    private static Integer nullableInt(JsonNode v, String field) { return v.path(field).isNumber() && v.path(field).asInt() >= 2 ? v.path(field).asInt() : null; }
+    private static BigDecimal nullableDecimal(JsonNode v, String field) { return v.path(field).isNumber() ? v.path(field).decimalValue() : null; }
+    private BigDecimal persistedTripTolls(String id, double fallback) {
+        var values = db.query("SELECT CASE WHEN toll_status='ESTIMATED' THEN COALESCE(toll_total,0) ELSE 0 END FROM route_plan WHERE linked_trip_id=? ORDER BY updated_at DESC LIMIT 1",
+                (rs, row) -> rs.getBigDecimal(1), id);
+        return values.isEmpty() ? BigDecimal.valueOf(fallback) : values.getFirst();
+    }
+    private void invalidateChangedTripRoutes(JsonNode state) {
+        for (JsonNode trip : state.path("trips")) {
+            String tripId = s(trip, "id");
+            int axleCount = 0;
+            for (JsonNode vehicle : state.path("vehicles"))
+                if (s(vehicle, "id").equals(s(trip, "vehicleId")) && vehicle.path("axleCount").isIntegralNumber()) axleCount = vehicle.path("axleCount").asInt();
+            List<String> routeIds = db.query("""
+                SELECT id FROM route_plan WHERE linked_trip_id=? AND (origin<>? OR destination<>? OR axle_count<>?)
+                """, (rs, row) -> rs.getString(1), tripId, s(trip,"origin"), s(trip,"destination"), axleCount);
+            if (!routeIds.isEmpty()) {
+                db.update("UPDATE route_plan SET toll_status='PENDING',toll_total=NULL,last_toll_query_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE linked_trip_id=?", tripId);
+                db.update("UPDATE route_toll SET is_current=FALSE WHERE route_id IN (SELECT id FROM route_plan WHERE linked_trip_id=?)", tripId);
+            }
+        }
+    }
     private static double n(JsonNode v, String field) { return v.path(field).asDouble(); }
     private static boolean b(JsonNode v, String field) { return v.path(field).asBoolean(); }
 }
