@@ -7,6 +7,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,7 +18,12 @@ import tools.jackson.databind.JsonNode;
 public class RouteController {
     private final RouteService routes;
     private final OperationRepository operations;
-    public RouteController(RouteService routes, OperationRepository operations) { this.routes = routes; this.operations = operations; }
+    private final MunicipalityLookupService municipalities;
+    public RouteController(RouteService routes, OperationRepository operations, MunicipalityLookupService municipalities) {
+        this.routes = routes;
+        this.operations = operations;
+        this.municipalities = municipalities;
+    }
 
     @GetMapping
     public List<RouteService.RouteView> list(@AuthenticationPrincipal Jwt user) {
@@ -29,6 +35,13 @@ public class RouteController {
     public RouteService.RouteSummary summary(@AuthenticationPrincipal Jwt user) {
         requireReadable(user, true);
         return routes.summary(user.getSubject());
+    }
+
+    @GetMapping("/reverse-geocode")
+    public MunicipalityLookupService.City reverseGeocode(@RequestParam double lat, @RequestParam double lon,
+            @AuthenticationPrincipal Jwt user) {
+        requireReadable(user, false);
+        return municipalities.lookup(lat, lon);
     }
 
     @GetMapping("/{id}")

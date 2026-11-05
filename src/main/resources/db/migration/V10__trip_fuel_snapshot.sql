@@ -1,0 +1,2 @@
+ALTER TABLE trip
+  ADD COLUMN fuel_type VARCHAR(40) NOT NULL DEFAULT '' AFTER vehicle_id;

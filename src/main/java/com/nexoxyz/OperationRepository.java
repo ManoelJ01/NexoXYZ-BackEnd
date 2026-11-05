@@ -59,7 +59,7 @@ public class OperationRepository {
         state.put("version", 1);
         state.set("vehicles", rows("SELECT id,plate,model,model_year AS `year`,km,fuel,reference_kml AS `reference`,status,last_service_km AS `lastServiceKm`,interval_km AS `interval`,city,lat,lng,axle_count AS axleCount FROM vehicle ORDER BY position_index"));
         state.set("drivers", rows("SELECT id,name,document,contact,active,COALESCE(vehicle_id,'') AS `vehicleId` FROM driver ORDER BY position_index"));
-        ArrayNode trips = rows("SELECT id,origin,destination,vehicle_id AS `vehicleId`,driver_id AS `driverId`,departure,expected,arrival,start_km AS `startKm`,end_km AS `endKm`,status,stopped_at AS `stoppedAt`,consumed_liters AS `consumedLiters`,tolls FROM trip ORDER BY position_index");
+        ArrayNode trips = rows("SELECT id,origin,destination,vehicle_id AS `vehicleId`,fuel_type AS `fuelType`,driver_id AS `driverId`,departure,expected,arrival,start_km AS `startKm`,end_km AS `endKm`,status,stopped_at AS `stoppedAt`,consumed_liters AS `consumedLiters`,tolls FROM trip ORDER BY position_index");
         for (JsonNode trip : trips) {
             String id = trip.path("id").asText();
             ((ObjectNode) trip).set("stops", rows("SELECT started_at AS `start`,ended_at AS `end`,reason FROM trip_stop WHERE trip_id=? ORDER BY position_index", id));
@@ -108,6 +108,7 @@ public class OperationRepository {
     private static String canonical(String name) {
         return switch (name.toLowerCase(java.util.Locale.ROOT)) {
             case "vehicleid" -> "vehicleId";
+            case "fueltype" -> "fuelType";
             case "axlecount" -> "axleCount";
             case "driverid" -> "driverId";
             case "startkm" -> "startKm";
@@ -148,8 +149,8 @@ public class OperationRepository {
                 s(driver,"id"), i++, s(driver,"name"), s(driver,"document"), s(driver,"contact"), b(driver,"active"), nullable(driver,"vehicleId"));
         i = 0;
         for (JsonNode trip : d.path("trips")) {
-            db.update("INSERT INTO trip(id,position_index,origin,destination,vehicle_id,driver_id,departure,expected,arrival,start_km,end_km,status,stopped_at,consumed_liters,tolls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                s(trip,"id"), i++, s(trip,"origin"), s(trip,"destination"), s(trip,"vehicleId"), s(trip,"driverId"), s(trip,"departure"), s(trip,"expected"), s(trip,"arrival"), n(trip,"startKm"), n(trip,"endKm"), s(trip,"status"), s(trip,"stoppedAt"), n(trip,"consumedLiters"), persistedTripTolls(s(trip,"id"), n(trip,"tolls")));
+            db.update("INSERT INTO trip(id,position_index,origin,destination,vehicle_id,fuel_type,driver_id,departure,expected,arrival,start_km,end_km,status,stopped_at,consumed_liters,tolls) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                s(trip,"id"), i++, s(trip,"origin"), s(trip,"destination"), s(trip,"vehicleId"), s(trip,"fuelType"), s(trip,"driverId"), s(trip,"departure"), s(trip,"expected"), s(trip,"arrival"), n(trip,"startKm"), n(trip,"endKm"), s(trip,"status"), s(trip,"stoppedAt"), n(trip,"consumedLiters"), persistedTripTolls(s(trip,"id"), n(trip,"tolls")));
             int j = 0;
             for (JsonNode stop : trip.path("stops"))
                 db.update("INSERT INTO trip_stop(trip_id,position_index,started_at,ended_at,reason) VALUES(?,?,?,?,?)",

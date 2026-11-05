@@ -70,7 +70,8 @@ public class StateController {
     static boolean viewAllowed(String role, String module, JsonNode data) {
         if ("Administrador".equals(role)) return true;
         JsonNode configured = data.path("settings").path("permissions").path(role);
-        if (!configured.isMissingNode() && !configured.isEmpty()) return configured.path(module).path("view").asBoolean(false);
+        if (!configured.isMissingNode() && !configured.isEmpty() && configured.has(module)) return configured.path(module).path("view").asBoolean(false);
+        if ("esg".equals(module)) return "Administrador".equals(role) || "Financeiro".equals(role) || "Diretoria".equals(role) || role.startsWith("Opera");
         return switch (role) {
             case "Operação" -> Set.of("vehicles", "drivers", "trips", "alerts").contains(module);
             case "Manutenção" -> Set.of("vehicles", "maintenance", "alerts").contains(module);
@@ -223,8 +224,7 @@ public class StateController {
             JsonNode next = null;
             for (JsonNode candidate : newData.path("trips"))
                 if (candidate.path("id").asText().equals(oldTrip.path("id").asText())) { next = candidate; break; }
-            if (next == null || !allowed.getOrDefault(oldTrip.path("status").asText(), Set.of())
-                .contains(next.path("status").asText())) bad("Transição de viagem inválida.");
+            if (next == null) { if (Set.of("Em andamento", "Parada").contains(oldTrip.path("status").asText())) bad("Encerre a viagem ativa antes de excluí-la."); continue; } if (!allowed.getOrDefault(oldTrip.path("status").asText(), Set.of()).contains(next.path("status").asText())) bad("Transição de viagem inválida.");
             String oldStatus = oldTrip.path("status").asText();
             String nextStatus = next.path("status").asText();
             if ((oldStatus.equals("Concluída") || oldStatus.equals("Cancelada")) && !equivalent(oldTrip,next))
@@ -257,9 +257,8 @@ public class StateController {
             "Concluída", Set.of("Concluída"));
         for (JsonNode oldOrder : oldData.path("maintenances")) {
             JsonNode next = find(newData.path("maintenances"), oldOrder.path("id").asText());
-            if (next == null || !orderTransitions.getOrDefault(oldOrder.path("status").asText(), Set.of())
-                .contains(next.path("status").asText()) ||
-                (oldOrder.path("status").asText().equals("Concluída") && !equivalent(oldOrder,next)))
+            if (next != null && (!orderTransitions.getOrDefault(oldOrder.path("status").asText(), Set.of()).contains(next.path("status").asText()) ||
+                (oldOrder.path("status").asText().equals("Concluída") && !equivalent(oldOrder,next))))
                 bad("Transição de manutenção inválida.");
         }
         for (JsonNode order : newData.path("maintenances")) {

@@ -43,6 +43,7 @@ Em produção, encaminhe `/api` pelo mesmo domínio do frontend ou configure um 
 | POST | `/api/routes/trips/{tripId}/estimate` | Calcula a geometria da viagem persistida e grava uma estimativa demonstrativa pelo total de eixos |
 | GET | `/api/routes` | Rotas do usuário autenticado |
 | GET | `/api/routes/summary` | Resumo das rotas associadas às viagens e das estimativas demonstrativas |
+| GET | `/api/routes/reverse-geocode?lat=...&lon=...` | Município e UF do ponto selecionado no mapa |
 | GET | `/api/routes/{id}` | Geometria persistida e histórico da estimativa |
 | POST | `/api/routes/{id}/refresh` | Atualiza a geometria e estimativa da viagem associada |
 
@@ -58,7 +59,9 @@ Permissões de escrita: Administrador pode alterar todos os módulos; Operação
 
 ### Rotas, mapa e pedágios
 
-`NOMINATIM_URL` e `OSRM_URL` configuram geocodificação e roteamento; por padrão, usam serviços públicos. A origem, destino e quantidade de eixos vêm da viagem e do veículo salvos. O backend persiste uma única rota por usuário e viagem. O total de pedágio é uma estimativa demonstrativa calculada como distância em km × (R$ 0,20 + R$ 0,12 por eixo). Esse número não representa tarifas reais, não identifica praças e não vem de um provedor comercial. O alerta "Valor fictício para demonstração — não representa uma tarifa real." é exibido no mapa e no Financeiro. Configure `NEXO_CONTACT_EMAIL` para identificar as consultas de geocodificação conforme as políticas do serviço público.
+`NOMINATIM_URL` e `OSRM_URL` configuram geocodificação e roteamento; por padrão, usam serviços públicos. A origem, destino e quantidade de eixos vêm da viagem e do veículo salvos. O backend persiste uma única rota por usuário e viagem. O total de pedágio é uma estimativa demonstrativa calculada como distância em km × (R$ 0,20 + R$ 0,12 por eixo). Esse número não representa tarifas reais, não identifica praças e não vem de um provedor comercial. O alerta "Valor fictício para demonstração — não representa uma tarifa real." é exibido no Financeiro. Configure `NEXO_CONTACT_EMAIL` para identificar as consultas de geocodificação conforme as políticas do serviço público.
+
+`MUNICIPALITY_QUERY_URL` configura a consulta pontual dos polígonos municipais do Serviço Geológico do Brasil usada nos popups do mapa. Se o ponto não cair em um polígono identificável, `MUNICIPAL_SEATS_QUERY_URL` busca a sede municipal mais próxima em uma camada do IBGE, limitada a 25 km. As respostas são cacheadas por coordenada; sem município confiável, o mapa informa que a localização está indisponível.
 
 Os valores monetários usam `DECIMAL`; `toll_price_history` registra a primeira estimativa e suas alterações. A migração `V5__trip_route_estimates.sql` adiciona a configuração de eixos e preserva os vínculos das viagens. O modelo ainda mantém tabelas para futuras respostas de provedores, mas nenhum dado é tratado como tarifa oficial. Sem eixos cadastrados, a rota é salva sem valor e a interface informa o dado faltante.
 
